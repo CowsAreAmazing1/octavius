@@ -654,6 +654,9 @@ def build_dust_cell_list(
     max_y = np.max(gas_pos[:, ax1])
     n_cells_x = int((max_x - origin_x) * inv_cell_width) + 1  # padding so particles at the edge are always included
     n_cells_y = int((max_y - origin_y) * inv_cell_width) + 1
+    
+    n_total_cells = n_cells_x * n_cells_y
+    cell_offsets = np.zeros(n_total_cells + 1, dtype=np.int64)
 
     n_particles = len(gas_pos)
     cell_ids = np.empty(
@@ -665,17 +668,13 @@ def build_dust_cell_list(
         iy = int((gas_pos[i, ax1] - origin_y) * inv_cell_width)
         cell_idx = ix * n_cells_y + iy  # row-major ordering
         cell_ids[i] = cell_idx
+        # add number of particles in each cell (offsets becomes the number of particles in cell i-1)
+        cell_offsets[cell_idx + 1] += 1
 
-    sort_order = np.argsort(cell_ids, kind="quicksort")  # NOTE: dense, not sparse, due to the geometry of the cells
-    n_total_cells = n_cells_x * n_cells_y
-    cell_offsets = np.zeros(n_total_cells + 1, dtype=np.int64)
-
-    # add number of particles in each cell (offsets becomes the number of particles in cell i-1)
-    for i in range(n_particles):
-        cell_offsets[cell_ids[i] + 1] += 1
-
-    # then add per-cell counts to the next offset so offsets becomes actually particle-indexable
+    # add per-cell counts to the next offset so offsets becomes actually particle-indexable
     for i in range(n_total_cells):
         cell_offsets[i + 1] += cell_offsets[i]
+
+    sort_order = np.argsort(cell_ids, kind="quicksort")  # NOTE: dense, not sparse, due to the geometry of the cells
 
     return sort_order, cell_offsets, n_cells_x, n_cells_y, origin_x, origin_y, inv_cell_width
