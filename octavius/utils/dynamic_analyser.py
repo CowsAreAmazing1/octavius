@@ -43,7 +43,6 @@ INTERNALS_FILEPATH = Path(__file__).parent.parent / "internals.yaml"
 
 logger = get_logger()
 
-
 def build_analyser(
     catalogue: OctaviusCatalogue,
     config: OctaviusConfig,
@@ -726,7 +725,7 @@ def _preload_stage_dependencies(
 
 def align_orientations(
     galaxies: GroupStore,
-    orientation: str | np.ndarray,
+    orientation: str | np.ndarray | Rotation,
 ) -> None:
     """
     In-place modifies the GroupStores to rotate particles into the requested reference frame (or rotation
@@ -737,6 +736,11 @@ def align_orientations(
 
     if isinstance(orientation, np.ndarray):  # early return if pre-passed matrix
         rotation_matrices[:] = orientation
+        galaxies["_rotation_matrices"] = rotation_matrices
+        return
+
+    if isinstance(orientation, Rotation):
+        rotation_matrices[:] = orientation.as_matrix()
         galaxies["_rotation_matrices"] = rotation_matrices
         return
 
