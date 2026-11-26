@@ -110,6 +110,23 @@ stages:
         over: {band: from_config:bands}  # helper methods exist to make this work (see photometry_tables.py)
       - columns: ["luminosity_fir", "beta", "beta_nodust"]
 
+  ifu:
+    label: ifu
+    applies_to: [galaxies]
+    requires: [properties_ptype_specific, properties_core]  # needs the sfr and metallicity + centre of mass
+    cross_group_requirements:
+      galaxies: [haloes]
+    needs_particle_columns: 
+      star: [pos, vel, mass, age, metallicity]
+      gas: [pos, mass, metallicity, smoothing_length]
+    optional_particle_columns:
+      gas: [dust_mass]
+    outputs:
+      - columns: [] # TODO: Not sure what these should be yet / which of the photometr outputs are worth computing per pixel
+      # - columns: ["mag_abs_{band}", "mag_abs_nodust_{band}", "mag_app_{band}", "mag_app_nodust_{band}"]
+      #   over: {band: from_config:bands}  # helper methods exist to make this work (see photometry_tables.py)
+      # - columns: ["luminosity_fir", "beta", "beta_nodust"]
+
 # output column conventions
 # stamped onto HDF5 arrays on the output catalogue
 # enforces dtypes, units, and provides descriptors

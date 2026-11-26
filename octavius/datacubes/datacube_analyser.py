@@ -2,35 +2,47 @@
 Internal functions for building datacubes, using existing methods from the `OctaviusAnalyser` class.
 Handles access to all data avaliable in the catalogue, snapshot and config.
 """
-from octavius.data_management.snapshot_readers import SimbaReader
-
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..data_management import OctaviusConfig
     from ..utils.loader import OctaviusCatalogue
 
-# default packages
+# default libraries
+from dataclasses import replace
 from pathlib import Path
 
 # other packages
+import h5py
 import numpy as np
-from h5py._hl.dataset import Dataset
-from h5py._hl.group import Group
+from scipy.spatial.transform import Rotation
 
 # internal imports
 from ..data_management import (
     OctaviusConstants,
+    SimulationData,
     build_reader,
 )
 from ..data_management.pipeline_management import load_internals
+from ..data_management.snapshot_readers import SimbaReader
+from ..log import get_logger
 from ..utils.dynamic_analyser import (
     OctaviusAnalyser,
+    StageResult,
+    _build_group_store,
     _build_particle_stores,
+    _extract_results,
+    _preload_stage_dependencies,
+    align_orientations,
 )
+from .datacube import Axis
+from .ifu_cube import IFUCube
 from .density_cube import DensityCubeData
+from .ifu_emulator import ifu_photometry, test_star_gas_pos
 
 INTERNALS_FILEPATH = Path(__file__).parent.parent / "internals.yaml"
+
+logger = get_logger()
 
 class CubeAnalyser(OctaviusAnalyser):
     """Start of a class to handle building datacubes"""
@@ -46,21 +58,21 @@ class CubeAnalyser(OctaviusAnalyser):
         
         # All property data is in 'properties'; other keys store membership data, etc.
         group_data = self._collections[group_type]._data['properties']
-        assert isinstance(group_data, Group)
+        assert isinstance(group_data, h5py.Group)
 
         keys_1 = list(group_data.keys())
         print(f"Avaliable keys 1: {keys_1}")
         
         for key_1 in keys_1:
             data_1 = group_data[key_1]
-            assert isinstance(data_1, Group) # Directory
+            assert isinstance(data_1, h5py.Group) # Directory
             
             keys_2 = list(data_1.keys())
             print(f"Avaliable keys 2: {keys_2}")
             
             for key_2 in keys_2:
                 data_2 = data_1[key_2]
-                assert isinstance(data_2, Dataset) # File
+                assert isinstance(data_2, h5py.Dataset) # File
                 
                 print(f"Size of {key_1}/{key_2}: {data_2.shape}")
                 
@@ -81,7 +93,7 @@ class CubeAnalyser(OctaviusAnalyser):
     def read_simba_snapshot(
         self,
         group_type: str,
-        group_indices: list[int] | np.ndarray,
+        group_indices: list[int] | np.ndarray | range,
         property_name: str,
         ptype: str,
     ):
@@ -91,15 +103,15 @@ class CubeAnalyser(OctaviusAnalyser):
         # proper "smoothing_length" ("SmoothingLength" ...) field. All ptypes (in a gadget snapshot)
         # have a somewhat equivalent AGS-Softening column
         if ptype != "gas":
-            self._reader.dataset_map_overrides[(ptype, "smoothing_length")] = "AGS-Softening"
+            self._reader.dataset_map_overrides[(ptype, "smoothing_length")] = self.particle_smoothing_column(ptype)
         
         group_indices = np.sort(np.asarray(group_indices, dtype=np.int64))
         
         # Center of the cube in physical coordinates
         group_data = self._collections[group_type]._data["properties"]
-        assert isinstance(group_data, Group)
+        assert isinstance(group_data, h5py.Group)
         com_pos_baryon = group_data["core/com_pos_baryon"]
-        assert isinstance(com_pos_baryon, Dataset)
+        assert isinstance(com_pos_baryon, h5py.Dataset)
         coms = com_pos_baryon[group_indices]
         mean_com = np.mean(coms, axis=0)
         
@@ -134,139 +146,167 @@ class CubeAnalyser(OctaviusAnalyser):
         if isinstance(self._reader, SimbaReader):
             if ptype == "gas": # The smoothing_length column already exists
                 raise ValueError("This should really be checked first")
-            return "AGS-Smoothing"
+            return "AGS-Softening"
         raise NotImplementedError("Havent looked at snapshots from other simulations yet")
-        
-    # def get_spatial_cube_data(
-    #     self,
-    #     group_type: str,
-    #     group_indices: list[int] | np.ndarray,
-    #     property_name: str, 
-    #     ptype: str =  "gas",
-    #     alignment: str | None = None,
-    # ):
-    #     """
-    #     Collects required data from the catalogue and snapshot to build a spatial datacube for the desired property, for the specified galaxies/haloes.
-        
-    #     Parameters
-    #     ----------
-    #     group_type: str
-    #         The type of group to run on. Must be present in the catalogue.
-    #     group_indices: list[int]
-    #         The indices into the Octavius catalogue of the galaxies to run on.
-    #     property_name: str
-    #         The name of the property to build the datacube for.
-    #         like `particle_specific/sfr` or `core/kappa_rot_gas`
-    #     ptype: str
-    #         The particle type to use. Must be present in the snapshot. Default: `gas`
-    #     alignment: str | None
-    #         The alignment method to use. TODO allow alignment with angular momentum. Im imagining that this will flatten the object into the xy plane.
-    #         Also just allow a general alignment/rotation to be passed, if thats useful.
-
-    #     Returns
-    #     -------
-    #     result: DensityCubeData
-    #         A `DensityCubeData` dataclass from 
-    #     """
-    #     assert self._reader.simulation_attributes is not None
-        
-    #     group_indices = np.sort(np.asarray(group_indices, dtype=np.int64))
-        
-    #     if group_type not in self._collections:
-    #         raise KeyError(f"'{group_type}' is not present in the catalogue.")
-        
-    #     group_data = self._collections[group_type]._data['properties']
-    #     assert isinstance(group_data, Group)
-        
-    #     # Center of the cube in physical coordinates
-    #     com_pos_baryon = group_data["core/com_pos_baryon"]
-    #     assert isinstance(com_pos_baryon, Dataset)
-    #     coms = com_pos_baryon[group_indices]
-    #     mean_com = np.mean(coms, axis=0)
-        
-    #     if alignment is not None:
-    #         raise NotImplementedError("hold on")
-        
-    #     if ptype != "gas":
-    #         # No idea how to handle things that arent gas particles yet. From what i can
-    #         # see, gas particles are the only ones that have a smoothing length property,
-    #         # so i guess the only ones that are SPHly modelled?
-    #         raise NotImplementedError("Only gas particles are currently supported.")
-        
-    #     spatial_columns = { ptype : ["pos", "smoothing_length"] }
-    #     spatial_subset_data = self._extract_groups(
-    #         group_type=group_type,
-    #         group_indices=group_indices,
-    #         ptype_columns=spatial_columns,
-    #     )    
-    #     particles = _build_particle_stores(subset_data=spatial_subset_data, internals=self._internals)
-    #     spatial_data = particles[ptype]
-        
-    #     property_data = self.get_manual_property_data(group_type=group_type, property_name=property_name)
-        
-    #     return DensityCubeData(
-    #         pos=spatial_data['pos'],
-    #         property=property_data,
-    #         smoothing_length=spatial_data['smoothing_length'],
-    #         com=mean_com,
-    #         angular_momentum=None,
-    #         config=self._config,   
-    #     )
-    
-    # TODO: These functions are obviously not very general currently
-    def get_useful_density_cube_data(
-        self,
-        group_type: str,
-        group_indices: list[int] | np.ndarray,
-        alignment: str | None = None,
-        ptype: str = "gas",
-    ) -> DensityCubeData:
-        assert self._reader.simulation_attributes is not None
-        
-        group_indices = np.sort(np.asarray(group_indices, dtype=np.int64))
-        
-        if group_type not in self._collections:
-            raise KeyError(f"'{group_type}' is not present in the catalogue.")
-        
-        # Data access for the galaxies/haloes
-        group_data = self._collections[group_type]._data["properties"]
-        assert isinstance(group_data, Group)
-        
-        # Centre of the cube, found my taking the mean of the centres of mass of each galaxy/halo in the group
-        coms_dataset = group_data["core/com_pos_baryon"]
-        assert isinstance(coms_dataset, Dataset)
-        coms = coms_dataset[group_indices]
-        mean_com = np.mean(coms, axis=0)
-        
-        if alignment is not None:
-            if alignment == "angular_momentum":
-                dataset = group_data["core/L_baryon"]
-                assert isinstance(dataset, Dataset)
-                total_L = np.sum(dataset[group_indices][:], axis=0) # L_star? L_gas?
-            else:
-                raise ValueError(f"Unknown alignment option: {alignment}")
-        
-        if ptype not in {"gas", "star"}:
-            raise ValueError("ptype must be 'gas' or 'star'.")
-
-        gal_reqs = {ptype: ["mass", "pos", "smoothing_length"] }
-        gal_data = self._extract_groups(group_type=group_type, group_indices=group_indices, ptype_columns=gal_reqs)
-
-        particles = _build_particle_stores(subset_data=gal_data, internals=self._internals)
-        particle_data = particles[ptype]
-        
-        return DensityCubeData(
-            pos=particle_data["pos"],
-            property=particle_data["mass"],
-            smoothing_length=particle_data["smoothing_length"],
-            com=mean_com,
-            angular_momentum=total_L if alignment == "angular_momentum" else None,
-            config=self._config,
-        )
         
     def get_num_particles(self, ptype: str, group_index: int):
         assert self._catalogue.galaxies is not None, "Catalogue is not set."
         return len(self._catalogue.galaxies.get_particle_indices(ptype, group_index))
+    
+    
+    
+    # IFU stuff
+    def run_ifu(
+        self,
+        group_index: int,
+        orientation: str | np.ndarray | Rotation = "face-on",
+    ) -> IFUCube:
+        """
+        Runs the photometry pipeline for the galaxies specified by group_indices, with optional rotation.
+
+        Parameters
+        ----------
+        group_indices: list[int]
+            The indices into the Octavius catalogue of the galaxies to run on.
+        orientation: str | np.ndarray | None
+            Orientation to rotate the galaxies into. ``edge-on`` and ``side-on`` are available, or a bespoke (3, 3) rotation
+            matrix can be passed. If left blank, the default positions will be used.
+
+        Returns
+        -------
+        result: StageResult
+            A StageResult dataclass from which output columns, aligned to group_indices, can be accessed.
+        """
+        group_type = "galaxies"  # only runs on galaxies
+        if group_type not in self._collections:
+            raise KeyError(f"'{group_type}' is not present in the catalogue.")
+
+        ifu = self._internals.stages["photometry"]
+        self._verify_dependencies(stage=ifu, group_type=group_type)
+
+        single_index = np.array([group_index])
+        
+        # get columns needed by photometry
+        ptype_columns = self._resolve_stage_columns(stage=ifu, group_type=group_type)
+        gal_reqs = {"star": ptype_columns["star"], "gas": ptype_columns["gas"]}
+        gal_data = self._extract_groups(group_type=group_type, group_indices=single_index, ptype_columns=gal_reqs)
+
+        particles = _build_particle_stores(subset_data=gal_data, internals=self._internals)
+        galaxies = _build_group_store(
+            group_type="galaxies", group_indices=single_index, subset_data=gal_data, internals=self._internals
+        )
+
+        # dependencies
+        _preload_stage_dependencies(
+            collection=self._collections["galaxies"],
+            group_store=galaxies,
+            group_indices=single_index,
+            stage=ifu,
+            internals=self._internals,
+        )
+
+        groups = {"galaxies": galaxies}
+
+        align_orientations(galaxies=galaxies, orientation=orientation)  # modifies in place
+        if isinstance(orientation, str):
+            los_axis = "Z" if orientation == "face-on" else "X"
+            config = replace(self._config, viewing_axis=los_axis)
+            logger.debug(
+                f"Overriding viewing_axis parameter to '{los_axis}' for requested orientation {orientation}."
+            )
+        else:
+            config = self._config
+            
+
+        assert self._reader.simulation_attributes is not None
+        sim_data = SimulationData(
+            simulation=self._reader.simulation_attributes,
+            constants=self._constants,
+            particles=particles,
+            groups=groups,
+        )
+
+        pre_columns = set(galaxies.columns.keys())
+        ifu_photometry(simulation_data=sim_data, config=config, group_index=group_index)
+        results = _extract_results(
+            group_store=galaxies, group_type=group_type, group_indices=single_index, pre_columns=pre_columns
+        )
+
+        with h5py.File(config.photometry_table_path, "r") as f:
+            wavelengths = f["ssp"]["wavelengths"][:]
+
+        results.columns["wavelengths"] = wavelengths
+
+        # results is a `StageResult`, return an `IFUCube`
+        
+
+        return IFUCube(
+            group_type=results.group_type,
+            group_indices=np.array([group_index]),
+            columns=results.columns,
+            axes=( # TODO: fix these
+                Axis(name="x", unit="kpc", coordinates=np.array([])),
+                Axis(name="y", unit="kpc", coordinates=np.array([])),
+                Axis(name="z", unit="kpc", coordinates=np.array([])),
+            ),
+        )
+        
+    
+    def star_gas_pos(
+        self,
+        group_indices: list[int] | np.ndarray,
+        orientation: str | np.ndarray | Rotation = "face-on",
+    ) -> tuple[np.ndarray, np.ndarray, int, int, float, float, float]:
+        group_indices = np.sort(np.asarray(group_indices, dtype=np.int64))  # sort to avoid h5py problems
+
+        group_type = "galaxies"  # only runs on galaxies
+        if group_type not in self._collections:
+            raise KeyError(f"'{group_type}' is not present in the catalogue.")
+
+        group_indices = np.sort(np.array(group_indices))
+        ifu = self._internals.stages["photometry"]
+        self._verify_dependencies(stage=ifu, group_type=group_type)
+
+        # get columns needed by photometry
+        ptype_columns = self._resolve_stage_columns(stage=ifu, group_type=group_type)
+        gal_reqs = {"star": ptype_columns["star"], "gas": ptype_columns["gas"]}
+        gal_data = self._extract_groups(group_type=group_type, group_indices=group_indices, ptype_columns=gal_reqs)
+
+        particles = _build_particle_stores(subset_data=gal_data, internals=self._internals)
+        galaxies = _build_group_store(
+            group_type="galaxies", group_indices=group_indices, subset_data=gal_data, internals=self._internals
+        )
+
+        # dependencies
+        _preload_stage_dependencies(
+            collection=self._collections["galaxies"],
+            group_store=galaxies,
+            group_indices=group_indices,
+            stage=ifu,
+            internals=self._internals,
+        )
+
+        groups = {"galaxies": galaxies}
+
+        align_orientations(galaxies=galaxies, orientation=orientation)  # modifies in place
+        if isinstance(orientation, str):
+            los_axis = "Z" if orientation == "face-on" else "X"
+            config = replace(self._config, viewing_axis=los_axis)
+            logger.debug(
+                f"Overriding viewing_axis parameter to '{los_axis}' for requested orientation {orientation}."
+            )
+        else:
+            config = self._config
+
+        assert self._reader.simulation_attributes is not None
+        sim_data = SimulationData(
+            simulation=self._reader.simulation_attributes,
+            constants=self._constants,
+            particles=particles,
+            groups=groups,
+        )
+
+        return test_star_gas_pos(simulation_data=sim_data, config=config)
 
 
 def build_cube_analyser(
