@@ -9,16 +9,21 @@ import numpy as np
 # internal imports
 from ..utils.dynamic_analyser import StageResult
 from .datacube import Axis
+from ..log import get_logger
 
-# datacube packages 
-import matplotlib.pyplot as plt
-from matplotlib.pyplot import Figure, Slider
+logger = get_logger()
+
 
 @dataclass(frozen=True)
 class IFUCube(StageResult): # NOTE: not sure this is the best idea, but would allow internals integration
     axes: tuple[Axis, Axis, Axis]
 
     def create_ifu_cube_view(self):
+        logger.info("Building IFU cube view")
+        
+        import matplotlib.pyplot as plt
+        from matplotlib.pyplot import Slider
+        
         wavelengths = self["wavelengths"]
         spectra = self["spectra"]
         

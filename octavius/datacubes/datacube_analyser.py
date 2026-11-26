@@ -25,10 +25,8 @@ from ..data_management import (
 )
 from ..data_management.pipeline_management import load_internals
 from ..data_management.snapshot_readers import SimbaReader
-from ..log import get_logger
 from ..utils.dynamic_analyser import (
     OctaviusAnalyser,
-    StageResult,
     _build_group_store,
     _build_particle_stores,
     _extract_results,
@@ -39,6 +37,7 @@ from .datacube import Axis
 from .ifu_cube import IFUCube
 from .density_cube import DensityCubeData
 from .ifu_emulator import ifu_photometry, test_star_gas_pos
+from ..log import get_logger
 
 INTERNALS_FILEPATH = Path(__file__).parent.parent / "internals.yaml"
 
@@ -168,7 +167,7 @@ class CubeAnalyser(OctaviusAnalyser):
         ----------
         group_indices: list[int]
             The indices into the Octavius catalogue of the galaxies to run on.
-        orientation: str | np.ndarray | None
+        orientation: str | np.ndarray | Rotation | None
             Orientation to rotate the galaxies into. ``edge-on`` and ``side-on`` are available, or a bespoke (3, 3) rotation
             matrix can be passed. If left blank, the default positions will be used.
 

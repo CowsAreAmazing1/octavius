@@ -260,7 +260,7 @@ def ifu_photometry(simulation_data: SimulationData, config: OctaviusConfig, grou
 
     galaxies.write_batch(results=results)  # use write_batch for shape checking
 
-    logger.info(f"Successfully computed IFU photometric properties for {galaxies.n_groups:,} galaxies.")
+    logger.info(f"Successfully computed IFU photometric properties for galaxy: {group_index}")
 
 
 def test_star_gas_pos(

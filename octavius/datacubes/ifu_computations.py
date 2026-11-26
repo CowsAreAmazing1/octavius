@@ -1,7 +1,7 @@
 
 # other packages
 import numpy as np
-from numba import njit, prange
+from numba import njit
 from numpy.core.numeric import signedinteger
 
 # internal imports

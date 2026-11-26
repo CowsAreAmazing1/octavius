@@ -6,7 +6,6 @@ Functions for generic completed datacubes. Currently handles visualisation.
 
 # default libraries
 from typing import Literal
-from collections.abc import Sequence
 from pathlib import Path
 from dataclasses import dataclass
 
@@ -16,29 +15,11 @@ import numpy as np
 # datacube packages (NOTE: does doing this here make them required by default?)
 from itertools import cycle
 
-from vispy import app, scene
-from vispy.color import Colormap
-from vispy.scene.visuals import Volume, XYZAxis
-from vispy.visuals.transforms import STTransform
-
-from matplotlib import colors, colormaps
-import matplotlib.pyplot as plt
-import matplotlib.animation as animation
-
 from ..log import get_logger, configure_logger  
 
 INTERNALS_FILEPATH = Path(__file__).parent.parent / "internals.yaml"
 
-import collections
-
-# from https://github.com/brkent/datacube-display
-CDICT_BKCMAP: dict[Literal["red", "green", "blue", "alpha"], collections.abc.Sequence[tuple[float, ...]]] = {
-    'red'   :  ((0., 0., 0.), (0.25,0.,0.), (0.5,1.,1.), (0.75,1.0,1.0), (1., 1., 1.)),
-    'green' :  ((0., 0., 0.), (0.25,0.,0.), (0.5,0.,0.), (0.75,1.0,1.0), (1., 1., 1.)),
-    'blue'  :  ((0., 0., 0.), (0.25,1.,1.), (0.5,0.,0.), (0.75,0.0,0.0), (1., 1., 1.))
-}
-BKCMAP = colors.LinearSegmentedColormap('bkcmap', CDICT_BKCMAP, 1024)
-
+logger = get_logger()
 
 
 @dataclass
@@ -74,21 +55,22 @@ class DataCube:
     def shape(self):
         return self.data.shape
 
-
     def animate_slice(self, filepath: str | Path, fps: int = 30):
         # TODO: Get info about units here. Add useful axis labels in general.
+        
+        import matplotlib.pyplot as plt
+        from matplotlib import animation
         
         filepath = Path(filepath) if isinstance(filepath, str) else filepath
         if filepath.is_file() and input(f"File {filepath} already exists. Overwrite? (y/n): ").lower() != "y":
             print("Aborting animation save.")
             return
         
-
-
         m, M = self.data.min(), self.data.max()
         
         fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(15, 5))
         
+        BKCMAP = _default_cmap()
         im1 = ax1.imshow(self.data[0, :, :], cmap=BKCMAP, vmin=m, vmax=M)
         im2 = ax2.imshow(self.data[:, 0, :], cmap=BKCMAP, vmin=m, vmax=M)
         im3 = ax3.imshow(self.data[:, :, 0], cmap=BKCMAP, vmin=m, vmax=M)
@@ -121,9 +103,14 @@ class DataCube:
         vmax: float | None = None,
     ):
         # TODO: This needs a docstring
-        
+
+        from matplotlib import colormaps, colors
+        from vispy import app, scene
+        from vispy.color import Colormap
+        from vispy.scene.visuals import Volume, XYZAxis
+
         if colormap is None:
-            cmap = BKCMAP
+            cmap = _default_cmap()
         else:
             cmap = colormaps[colormap]
 
@@ -250,3 +237,15 @@ def add_axis(
     pos = center + np.array([[0, 0, 0], [length, 0, 0], [0, 0, 0], [0, length, 0], [0, 0, 0], [0, 0, length]])    
     XYZAxis(parent=parent, pos=pos, width=10)
 
+def _default_cmap():
+    import collections
+
+    from matplotlib import colors
+
+    # from https://github.com/brkent/datacube-display
+    CDICT_BKCMAP: dict[Literal["red", "green", "blue", "alpha"], collections.abc.Sequence[tuple[float, ...]]] = {
+        "red": ((0.0, 0.0, 0.0), (0.25, 0.0, 0.0), (0.5, 1.0, 1.0), (0.75, 1.0, 1.0), (1.0, 1.0, 1.0)),
+        "green": ((0.0, 0.0, 0.0), (0.25, 0.0, 0.0), (0.5, 0.0, 0.0), (0.75, 1.0, 1.0), (1.0, 1.0, 1.0)),
+        "blue": ((0.0, 0.0, 0.0), (0.25, 1.0, 1.0), (0.5, 0.0, 0.0), (0.75, 0.0, 0.0), (1.0, 1.0, 1.0)),
+    }
+    return colors.LinearSegmentedColormap("bkcmap", CDICT_BKCMAP, 1024)

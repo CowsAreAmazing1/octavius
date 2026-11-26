@@ -726,7 +726,7 @@ def _preload_stage_dependencies(
 
 def align_orientations(
     galaxies: GroupStore,
-    orientation: str | np.ndarray,
+    orientation: str | np.ndarray | Rotation,
 ) -> None:
     """
     In-place modifies the GroupStores to rotate particles into the requested reference frame (or rotation
