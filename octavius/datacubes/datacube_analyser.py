@@ -82,12 +82,29 @@ class CubeAnalyser(OctaviusAnalyser):
         Prints a bunch of internal column? names used when reading snapshot data, specific to a gadget snapshot
         """
         print("===== READ RAW ========")
-        print("dataset map:")
-        for (k, v) in self._reader.dataset_map.items():
+        print("\ndataset map:")
+        for k, v in self._reader.dataset_map.items():
             print(f"    {k} : {v}")
-        print("inverse ptype map:")
+        print("\ninverse ptype map:")
         for k, v in self._reader.inverse_ptype_map.items():
             print(f"    {k} : {v}")
+        print("\nderived_columns:")
+        for k, v, in self._reader.derived_columns.items():
+            print(f"    {k} : {v}")
+        print("\nparticle counts:")
+        for k, v, in self._reader.particle_counts.items():
+            print(f"    {k} : {v}")
+            
+        # ptype_map: dict[str, str] = NotImplemented  # for ptype names
+
+        # dataset_map: dict[str, str] = NotImplemented  # for ptype datasets
+        # dataset_map_overrides: dict[tuple[str, str], str] = (
+        #     NotImplemented  # where common datasets have different ptype-specific names
+        # )
+        # column_indices: dict[str, int] = NotImplemented  # 2D arrays which need indexing
+        # id_map: dict[str, str] = NotImplemented  # for halo IDs and particle IDs
+        # particle_counts: dict[str, int] = NotImplemented
+        # derived_columns: dict[str, Callable] = {}
     
     def read_simba_snapshot(
         self,
