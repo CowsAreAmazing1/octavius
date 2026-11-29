@@ -176,23 +176,44 @@ class CubeAnalyser(OctaviusAnalyser):
         self,
         group_index: int,
         orientation: str | np.ndarray | Rotation = "face-on",
+        grid_shape: tuple[int, int] | list[int] | None = None,
     ) -> IFUCube:
         """
-        Runs the photometry pipeline for the galaxies specified by group_indices, with optional rotation.
+        Runs the IFU emulation photometry pipeline for one galaxy, with optional rotation, and output-grid shape.
 
         Parameters
         ----------
-        group_indices: list[int]
-            The indices into the Octavius catalogue of the galaxies to run on.
+        group_index: int
+            The index into the Octavius catalogue of the galaxy to run on.
         orientation: str | np.ndarray | Rotation | None
             Orientation to rotate the galaxies into. ``edge-on`` and ``side-on`` are available, or a bespoke (3, 3) rotation
             matrix can be passed. If left blank, the default positions will be used.
+        grid_shape: tuple[int, int] | None
+            Number of output pixels along the two spatial axes. When omitted, the pipeline chooses a resolution based on gas
+            smoothing lengths. The output field spans all stellar positions.
 
         Returns
         -------
-        result: StageResult
-            A StageResult dataclass from which output columns, aligned to group_indices, can be accessed.
+        result: IFUCube
+            Computed spectra, output columns, and spatial and wavelength axes.
         """
+        if grid_shape is not None:
+            if (
+                not isinstance(grid_shape, (tuple, list))
+                or len(grid_shape) != 2
+                or any(
+                    isinstance(size, (bool, np.bool_))
+                    or not isinstance(size, (int, np.integer))
+                    or size <= 0
+                    for size in grid_shape
+                )
+            ):
+                raise ValueError("grid_shape must contain two positive integers (n_x, n_y).")
+            grid_shape = (int(grid_shape[0]), int(grid_shape[1]))
+        else:
+            # Zero requests the existing smoothing-length-derived default.
+            grid_shape = (0, 0)
+
         group_type = "galaxies"  # only runs on galaxies
         if group_type not in self._collections:
             raise KeyError(f"'{group_type}' is not present in the catalogue.")
@@ -243,7 +264,12 @@ class CubeAnalyser(OctaviusAnalyser):
         )
 
         pre_columns = set(galaxies.columns.keys())
-        ifu_photometry(simulation_data=sim_data, config=config, group_index=group_index)
+        x_coordinates, y_coordinates = ifu_photometry(
+            simulation_data=sim_data,
+            config=config,
+            group_index=group_index,
+            grid_shape=grid_shape,
+        )
         results = _extract_results(
             group_store=galaxies, group_type=group_type, group_indices=single_index, pre_columns=pre_columns
         )
@@ -253,21 +279,19 @@ class CubeAnalyser(OctaviusAnalyser):
 
         results.columns["wavelengths"] = wavelengths
 
-        # results is a `StageResult`, return an `IFUCube`
-        
-
         return IFUCube(
             group_type=results.group_type,
             group_indices=np.array([group_index]),
             columns=results.columns,
-            axes=( # TODO: fix these
-                Axis(name="x", unit="kpc", coordinates=np.array([])),
-                Axis(name="y", unit="kpc", coordinates=np.array([])),
-                Axis(name="z", unit="kpc", coordinates=np.array([])),
+            axes=(
+                Axis(name="x", unit="kpc", coordinates=x_coordinates),
+                Axis(name="y", unit="kpc", coordinates=y_coordinates),
+                Axis(name="wavelength", unit="Angstrom", coordinates=wavelengths),
             ),
         )
         
     
+    # debug for looking at how grid positions and gas/star positions compare
     def star_gas_pos(
         self,
         group_indices: list[int] | np.ndarray,

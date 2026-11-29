@@ -36,7 +36,8 @@ def compute_ifu_photometric_properties(
     # misc
     madau_transmission: np.ndarray,
     kernel_table: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
+    grid_shape: tuple[int, int],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     # tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """
     Runs all photometric property computations for galaxies in parallel. Returns:
@@ -97,7 +98,7 @@ def compute_ifu_photometric_properties(
     unwrap_positions(positions=star_pos, centre=com_pos, boxsize=boxsize)
     unwrap_positions(positions=gas_pos, centre=com_pos, boxsize=boxsize)
     
-    # build a grid with resolution based on gas smoothing lengths.
+    # Keep the gas lookup grid tied to smoothing lengths, independently of output pixels.
     (
         sort_order,
         cell_offsets,
@@ -113,18 +114,32 @@ def compute_ifu_photometric_properties(
         ax1
     )
 
+    # grid_shape is set to (0, 0) if no shape is specified by the user
+    output_nx = grid_shape[0] if grid_shape[0] > 0 else n_cells_x
+    output_ny = grid_shape[1] if grid_shape[1] > 0 else n_cells_y
+    star_cell_map, x_coordinates, y_coordinates = (
+        build_output_grid(
+            star_pos=star_pos,
+            fallback_pos=gas_pos,
+            axes=(ax0, ax1),
+            n_cells=(output_nx, output_ny),
+            centre=com_pos,
+            fallback_cell_width=1.0 / inv_cell_width,
+        )
+    )
+
     # make allocations for outputs (per galaxy cause grid shapes can differ)
-    mag_abs =        np.full(shape=(n_cells_x, n_cells_y, n_bands), fill_value=np.nan)
-    mag_abs_nodust = np.full(shape=(n_cells_x, n_cells_y, n_bands), fill_value=np.nan)
-    mag_app =        np.full(shape=(n_cells_x, n_cells_y, n_bands), fill_value=np.nan)
-    mag_app_nodust = np.full(shape=(n_cells_x, n_cells_y, n_bands), fill_value=np.nan)
+    mag_abs =        np.full(shape=(output_nx, output_ny, n_bands), fill_value=np.nan)
+    mag_abs_nodust = np.full(shape=(output_nx, output_ny, n_bands), fill_value=np.nan)
+    mag_app =        np.full(shape=(output_nx, output_ny, n_bands), fill_value=np.nan)
+    mag_app_nodust = np.full(shape=(output_nx, output_ny, n_bands), fill_value=np.nan)
     # luminosity_fir =           np.full(shape=n_galaxies, fill_value=np.nan)
     # beta =                     np.full(shape=n_galaxies, fill_value=np.nan)
     # beta_nodust =              np.full(shape=n_galaxies, fill_value=np.nan)
     
     # assuming user would always want to keep the spectra here?
-    spectrum_dust = np.empty(shape=(n_cells_x, n_cells_y, n_wavelengths), dtype=np.float64)
-    spectrum_nodust = np.empty(shape=(n_cells_x, n_cells_y, n_wavelengths), dtype=np.float64)
+    spectrum_dust = np.empty(shape=(output_nx, output_ny, n_wavelengths), dtype=np.float64)
+    spectrum_nodust = np.empty(shape=(output_nx, output_ny, n_wavelengths), dtype=np.float64)
 
     # extinction curve depends only on galaxy-wide values, so this is the same for all grid cells
     extinction_curve = np.empty(shape=(n_wavelengths))
@@ -147,10 +162,7 @@ def compute_ifu_photometric_properties(
     )
     
     # compute metal column density, using the precomputed grid
-    (
-        Z_col,
-        star_cell_map
-    ) = compute_ifu_metal_column_densities(
+    Z_col = compute_ifu_metal_column_densities(
         star_pos=star_pos,
         gas_pos=gas_pos,
         gas_mass=gas_data.dust_mass[gas_slice],
@@ -262,7 +274,7 @@ def compute_ifu_photometric_properties(
     # out_spectra_dust[gal_idx] = spectrum_dust
     # out_spectra_nodust[gal_idx] = spectrum_nodust
         
-    return (spectrum_dust, spectrum_nodust)
+    return spectrum_dust, spectrum_nodust, x_coordinates, y_coordinates
 
     # return (
     #     mag_abs,
@@ -386,6 +398,57 @@ def compute_ifu_spectrum(
                 out_spectrum_dust=out_spectrum_dust[cx, cy, :],
                 out_spectrum_nodust=out_spectrum_nodust[cx, cy, :],
             )
+
+
+@njit(cache=True)
+def build_output_grid(
+    star_pos: np.ndarray,
+    fallback_pos: np.ndarray,
+    axes: tuple[int, int],
+    n_cells: tuple[int, int],
+    centre: np.ndarray,
+    fallback_cell_width: float,
+) -> tuple[
+    list[tuple[int, int]],
+    np.ndarray,
+    np.ndarray,
+]:
+    """Build the output-pixel mapping and coordinates, spanning every star."""
+    ax0, ax1 = axes
+    n_cells_x, n_cells_y = n_cells
+
+    positions = star_pos if len(star_pos) > 0 else fallback_pos
+    min_x = np.min(positions[:, ax0])
+    max_x = np.max(positions[:, ax0])
+    min_y = np.min(positions[:, ax1])
+    max_y = np.max(positions[:, ax1])
+
+    if max_x == min_x:
+        min_x -= fallback_cell_width * 0.5
+        max_x += fallback_cell_width * 0.5
+    if max_y == min_y:
+        min_y -= fallback_cell_width * 0.5
+        max_y += fallback_cell_width * 0.5
+
+    inv_width_x = n_cells_x / (max_x - min_x)
+    inv_width_y = n_cells_y / (max_y - min_y)
+
+    star_cell_map: list[tuple[int, int]] = [(-1, -1)] * len(star_pos)
+    for i in range(len(star_pos)):
+        cx = int((star_pos[i, ax0] - min_x) * inv_width_x)
+        cy = int((star_pos[i, ax1] - min_y) * inv_width_y)
+        cx = min(max(cx, 0), n_cells_x - 1)
+        cy = min(max(cy, 0), n_cells_y - 1)
+        star_cell_map[i] = (cx, cy)
+
+    x_coordinates = np.empty(n_cells_x, dtype=np.float64)
+    y_coordinates = np.empty(n_cells_y, dtype=np.float64)
+    for i in range(n_cells_x):
+        x_coordinates[i] = min_x + (i + 0.5) / inv_width_x - centre[ax0]
+    for i in range(n_cells_y):
+        y_coordinates[i] = min_y + (i + 0.5) / inv_width_y - centre[ax1]
+
+    return star_cell_map, x_coordinates, y_coordinates
 
 
 @njit(cache=True)
@@ -514,17 +577,14 @@ def compute_ifu_metal_column_densities(
     neighbour_offsets: np.ndarray,
     kernel_table: np.ndarray,
     axes: tuple[int, int, int], # (los, ax0, ax1)
-) -> tuple[np.ndarray, list[tuple[int, int]]]:
+) -> np.ndarray:
     """
     Computes the total metal column density from gas along the LOS for the stars in a galaxy along
     the LOS. Returns:
 
     - Z_col: the total metal column density from gas along the LOS
-    - star_cell_map: map from star indices to 2D cell indices
-
     This is identical to the standard photometry method `compute_metal_column_densities`, expect this
-    uses a precomputed cell grid. This function returns an array of data per star, and the star's
-    position in the grid is handled later in the pipeline.
+    uses a precomputed gas cell grid. Output-pixel mapping is independent of this search grid.
     """
     los_axis, ax0, ax1 = axes
     n_cells_x, n_cells_y = n_cells
@@ -534,23 +594,18 @@ def compute_ifu_metal_column_densities(
     n_stars = len(star_pos)
     Z_col = np.zeros(shape=n_stars, dtype=np.float64)
     
-    star_cell_map: list[tuple[int, int]] = [(-1, -1)] * n_stars
-    
     # precomputed arrays + micro-optimisations for indexing in the nested loop
     inv_h = 1.0 / smoothing_lengths  # likewise for smoothing lengths
     h_sq = smoothing_lengths**2
     gas_weights = (gas_mass * gas_metallicity) / h_sq
 
     for i in range(n_stars):  # outer loop over stars
-        # the cell in which the star lives
         cx = int((star_pos[i, ax0] - origin_x) * inv_cell_width)
         cy = int((star_pos[i, ax1] - origin_y) * inv_cell_width)
         cx = min(
             max(cx, 0), (n_cells_x - 1)
         )  # clip because cells were built on gas so stars can be outside the covered region
         cy = min(max(cy, 0), (n_cells_y - 1))
-        star_cell_map[i] = (cx, cy)
-
         for j in range(len(neighbour_offsets)):  # loop over cells (cells are 2D so we only check 9 adjacent cells)
             nx = cx + neighbour_offsets[j, 0]
             ny = cy + neighbour_offsets[j, 1]
@@ -584,4 +639,4 @@ def compute_ifu_metal_column_densities(
                 # metal mass with kernel weight normalised to surface element
                 Z_col[i] += gas_weights[g] * kernel_weight
 
-    return Z_col, star_cell_map
+    return Z_col

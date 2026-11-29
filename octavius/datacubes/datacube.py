@@ -107,7 +107,7 @@ class DataCube:
         from matplotlib import colormaps, colors
         from vispy import app, scene
         from vispy.color import Colormap
-        from vispy.scene.visuals import Volume, XYZAxis
+        from vispy.scene.visuals import Volume
 
         if colormap is None:
             cmap = _default_cmap()
@@ -195,7 +195,7 @@ class DataCube:
         
         volume_center = (np.array(lin_vol.shape) / 2.0)[::-1]
         
-        add_axis(view.scene, volume_center, 10)
+        xyz_axis = add_axis(view.scene, volume_center, 10)
         
         cam1 = scene.cameras.TurntableCamera(parent=view.scene, center=volume_center, fov=60, name='Turntable')
         cam2 = scene.cameras.ArcballCamera(parent=view.scene, center=volume_center, fov=60, name='Arcball')
@@ -215,6 +215,7 @@ class DataCube:
                 method = next(methods)
                 lin_volume.method = method
                 log_volume.method = method
+                loglog_volume.method = method
                 print(f"Render method: {method}")
             elif event.text == '2':
                 view.camera = next(cameras)
@@ -228,16 +229,18 @@ class DataCube:
                 print(f"{normalization.capitalize()} normalization")
             elif event.text == '4':
                 cbar.visible = not cbar.visible
+            elif event.text == '5':
+                xyz_axis.visible = not xyz_axis.visible
+                
 
         app.run()
 
-def add_axis(
-    parent, center: np.ndarray, length: float
-):
+def add_axis(parent, center: np.ndarray, length: float): # no return type because vispy can't be imported in the top level scope
+    from vispy.scene.visuals import XYZAxis
     pos = center + np.array([[0, 0, 0], [length, 0, 0], [0, 0, 0], [0, length, 0], [0, 0, 0], [0, 0, length]])    
-    XYZAxis(parent=parent, pos=pos, width=10)
+    return XYZAxis(parent=parent, pos=pos, width=10)
 
-def _default_cmap():
+def _default_cmap(N: int = 1024):
     import collections
 
     from matplotlib import colors
@@ -248,4 +251,4 @@ def _default_cmap():
         "green": ((0.0, 0.0, 0.0), (0.25, 0.0, 0.0), (0.5, 0.0, 0.0), (0.75, 1.0, 1.0), (1.0, 1.0, 1.0)),
         "blue": ((0.0, 0.0, 0.0), (0.25, 1.0, 1.0), (0.5, 0.0, 0.0), (0.75, 0.0, 0.0), (1.0, 1.0, 1.0)),
     }
-    return colors.LinearSegmentedColormap("bkcmap", CDICT_BKCMAP, 1024)
+    return colors.LinearSegmentedColormap("bkcmap", CDICT_BKCMAP, N)

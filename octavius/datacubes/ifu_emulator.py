@@ -35,7 +35,12 @@ from ..log import get_logger
 
 logger=  get_logger()
 
-def ifu_photometry(simulation_data: SimulationData, config: OctaviusConfig, group_index: int) -> None:
+def ifu_photometry(
+    simulation_data: SimulationData,
+    config: OctaviusConfig,
+    group_index: int,
+    grid_shape: tuple[int, int],
+) -> tuple[np.ndarray, np.ndarray]:
     """
     Top-level executor for photometry.
     Only one galaxy is passed in here, thouhg all types stay multi-galaxy
@@ -226,6 +231,8 @@ def ifu_photometry(simulation_data: SimulationData, config: OctaviusConfig, grou
     ( # temporary call site for only the spectra
         spectra_dust,
         spectra_nodust,
+        x_coordinates,
+        y_coordinates,
     ) = compute_ifu_photometric_properties(
         star_data=star_data,
         gas_data=gas_data,
@@ -240,6 +247,7 @@ def ifu_photometry(simulation_data: SimulationData, config: OctaviusConfig, grou
         uv_end_idx=uv_end_idx,
         madau_transmission=madau_transmission,
         kernel_table=kernel_table,
+        grid_shape=grid_shape,
     )
 
     results: dict[str, np.ndarray] = {}
@@ -261,6 +269,7 @@ def ifu_photometry(simulation_data: SimulationData, config: OctaviusConfig, grou
     galaxies.write_batch(results=results)  # use write_batch for shape checking
 
     logger.info(f"Successfully computed IFU photometric properties for galaxy: {group_index}")
+    return x_coordinates, y_coordinates
 
 
 def test_star_gas_pos(
