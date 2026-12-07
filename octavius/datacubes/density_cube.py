@@ -19,16 +19,22 @@ from ..photometry.photometry_helpers import KERNEL_INT_MAP, _cubic_kernel, _quin
 
 @njit(cache=True)
 def _deposit_property_by_density(
-    positions: np.ndarray,
-    property: np.ndarray,
-    smoothing_lengths: np.ndarray,
-    lower_bounds: np.ndarray,
-    widths: np.ndarray,
-    resolution: int,
-    kernel_type: int,
+    positions: np.ndarray,         # "position" in the 3D grid, currently is actually 3D positions
+    property: np.ndarray,          # arbitrary particle data, same length as positions
+    smoothing_lengths: np.ndarray, # particle smoothing lengths, or an equivalent
+    lower_bounds: np.ndarray,      # edges of the box
+    widths: np.ndarray,            # cell sizes
+    resolution: int,               # number of cells in each dimension
+    kernel_type: int,              # kernel type: 0 = cubic, 1 = quintic
+    dtype=np.float64               # data type to use in the grid
 ) -> np.ndarray:
-    """Sample smoothed particle density onto a 3D grid."""
-    density_grid = np.zeros((resolution, resolution, resolution), dtype=np.float64)
+    """Sample particle data smoothly onto a 3D spatial grid."""
+    density_grid = np.zeros((resolution, resolution, resolution), dtype=dtype)
+    
+    if kernel_type == 0:  # 0 = cubic
+        kernel = _cubic_kernel
+    else: # 1 = quintic
+        kernel = _quintic_kernel
 
     for particle_index in range(len(positions)):
         position = positions[particle_index]
@@ -49,10 +55,8 @@ def _deposit_property_by_density(
                 for iz in range(lower_z, upper_z):
                     z = lower_bounds[2] + (iz + 0.5) * widths[2]
                     q = np.sqrt(dx * dx + dy * dy + (z - position[2]) ** 2) / smoothing_length
-                    if kernel_type == 0:
-                        weight = _cubic_kernel(q)
-                    else:
-                        weight = _quintic_kernel(q)
+                    weight = kernel(q)
+                    
                     density_grid[ix, iy, iz] += (
                         property[particle_index] * weight / smoothing_length**3
                     )

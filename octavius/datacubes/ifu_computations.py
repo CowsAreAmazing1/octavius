@@ -93,12 +93,12 @@ def compute_ifu_photometric_properties(
         com_pos = gal_com_pos[gal_idx]
         gas_pos = gas_data.pos[gas_slice]
     
-    # assuming these position arrays are copied slices - not sure how this works in python
+    # assuming these position arrays are copied slices - NOTE: not sure how this works in python
     boxsize = phot_constants.boxsize
     unwrap_positions(positions=star_pos, centre=com_pos, boxsize=boxsize)
     unwrap_positions(positions=gas_pos, centre=com_pos, boxsize=boxsize)
     
-    # Keep the gas lookup grid tied to smoothing lengths, independently of output pixels.
+    # Keep the gas lookup grid tied to smoothing lengths, independent of output pixels
     (
         sort_order,
         cell_offsets,
@@ -623,6 +623,7 @@ def compute_ifu_metal_column_densities(
                 # observer lives at -infinity
                 dx_los = gas_pos[g, los_axis] - star_pos[i, los_axis]
                 if dx_los > 0:
+                    # gas behind the star does not have any effect. TODO: what if the gas is less than 1 smoothing length behind?
                     continue
 
                 dx_ax0 = gas_pos[g, ax0] - star_pos[i, ax0]

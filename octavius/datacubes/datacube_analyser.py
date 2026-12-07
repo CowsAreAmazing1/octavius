@@ -112,7 +112,7 @@ class CubeAnalyser(OctaviusAnalyser):
         group_indices: list[int] | np.ndarray | range,
         property_name: str,
         ptype: str,
-    ):
+    ) -> DensityCubeData:
         # i think this is simba-specific right now
         
         # Hack a smoothing length property into the underlying snapshot reader, for ptypes without a

@@ -115,12 +115,24 @@ class DataCube:
             cmap = colormaps[colormap]
 
         data = np.asarray(self.data, dtype=np.float64)
-
+        
+        # logs some info about the values in the cube. how a cube looks depends a lot on vmin and vmax
+        # providing the values by the code can give some context into the orders of magnitude
+        # TODO: add a nicer way to change vmin/max that doesn't require rebuilding all of the volumes
+        should_debug_log_vvals = [vmin is None, vmax is None]
         data_min = data.min() if vmin is None else vmin
         data_max = data.max() if vmax is None else vmax
         if data_min >= data_max:
             raise ValueError("vmin must be smaller than vmax.")
-        
+        if np.any(should_debug_log_vvals):
+            logger.debug("Found " + 
+                f"vmin: {data_min}, vmax: {data_max}"
+                if np.all(should_debug_log_vvals)
+                else f"vmin: {data_min}"
+                if should_debug_log_vvals[0]
+                else f"vmax: {data_max}"
+                + " from the data"
+            )
         
         # Wrangle annoying data values for logarithmic normalization
         positive_data = data[data > 0] # LogNorm complains if vmin <= 0, so set the colour floor to the smallest data value > 0
@@ -166,6 +178,7 @@ class DataCube:
         # Create a VisPy scene and add the volume visuals    
         canvas = scene.SceneCanvas(keys='interactive', size=(800, 600), show=True)
         canvas.measure_fps()
+        # canvas.measure_fps(callback=lambda s: logger.debug(f"FPS: {s % 1.1}")) # TODO: this doesnt seem to work?
         view = canvas.central_widget.add_view()
 
         lin_volume = Volume(
