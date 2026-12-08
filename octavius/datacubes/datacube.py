@@ -265,3 +265,26 @@ def _default_cmap(N: int = 1024):
         "blue": ((0.0, 0.0, 0.0), (0.25, 1.0, 1.0), (0.5, 0.0, 0.0), (0.75, 0.0, 0.0), (1.0, 1.0, 1.0)),
     }
     return colors.LinearSegmentedColormap("bkcmap", CDICT_BKCMAP, N)
+
+def from_file(filename: str) -> DataCube:
+    """
+    Builds a `DataCube` from its data alone, in the file at `filename`, loadable using `np.load`.
+    
+    TODO: This is a temporary method. A save/load feature for datacubes would be ideal, but I need to figure
+    out storing and actually setting the other fields on the `DataCube` first.
+    """
+    data = np.load(filename)
+    size = data.shape[0]
+    
+    print("loaded data")
+    
+    return DataCube(
+        data=data,
+        axes=(
+            Axis(name="x", unit="", coordinates=np.full(size, 0.0)),
+            Axis(name="y", unit="", coordinates=np.full(size, 0.0)),
+            Axis(name="z", unit="", coordinates=np.full(size, 0.0)),
+        ),
+        quantity="",
+        unit="",
+    )
